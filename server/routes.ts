@@ -18,6 +18,8 @@ import { squareConfigured } from "./square/client";
 import { timecardFromWebhook } from "./square/labor";
 import { signaturesMatch, squareSignature } from "./square/signature";
 import { mountPresenceRoutes } from "./presence/routes";
+import { startIoFeed } from "./ledger/feed";
+import { labelTimecard } from "./ledger/names";
 import { applySquareWebhook, squarePayRoster, startSquareSync } from "./square/sync";
 
 function ownerKeyFrom(req: Request): string | null {
@@ -102,6 +104,7 @@ function sendError(res: Response, err: unknown, fallback: string) {
 export async function registerRoutes(app: Express): Promise<Server> {
   startPersistence();
   earnEngine.start();
+  startIoFeed();
   startSquareSync();
 
   if (ioMode() === "local-relay") {
@@ -440,7 +443,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
     fightBook.markWebhook(Date.now());
     const timecard = timecardFromWebhook(req.body);
     if (timecard) {
-      earnEngine.syncRemoteTimecard(timecard);
+      earnEngine.syncRemoteTimecard(labelTimecard(timecard));
       return res.status(200).json({ ok: true, timecard: true });
     }
 

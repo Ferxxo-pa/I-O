@@ -53,6 +53,26 @@ Subscribe Square webhooks to `POST /api/square/webhook` for `invoice.published`,
 
 Square does not publish a customer-messages API. Points follow invoices you send, which is the outbound message Square records.
 
+## Live book
+
+The corner strip reads Ez Designs' ez-ledger feed, `GET /functions/v1/io-feed`. Set `EZ_LEDGER_IO_FEED_URL` and `EZ_LEDGER_IO_FEED_TOKEN` in `.env`. The token stays on the server and is not written to the repo. Polling defaults to 15 seconds (`EZ_LEDGER_IO_FEED_POLL_MS`). With the token unset, the strip uses the example book and the tests still run.
+
+Today's target is `effective_target_cents` from that feed (the $1,813 open-day baseline plus surprise hits Finance logs). While the feed is live, Square invoice dollars are not added again.
+
+The strip ticks only while at least one Square timecard is open. With nobody clocked in it dims, the shift clock stops, and charges that arrive are marked off-hours until the next shift. Open timecards show the team member's name from Square, not the wage title.
+
+`?hud=live`, `?hud=surprise`, `?hud=paused`, and `?hud=win` preview the four states. Add `?still=1` to hold motion, and `?boom=sale`, `?boom=surprise`, or `?boom=level` to hold an impact.
+
+## Windows tray
+
+On the shop PC the strip can live in the system tray. Click the icon to show or hide the always-on-top strip. Right-click for Show Strip, Hide Strip, and Quit. Setup is in [desktop/README.md](desktop/README.md).
+
+```bash
+npm run build
+npm run desktop:install
+npm run desktop
+```
+
 ## Presence
 
 Phones clock in from a Shortcuts or MacroDroid automation, with no extra app and no hardware. The day, the green and gray dots, the day streak, and the week under the flame all read that same punch log. Square can mirror accepted punches and stays the source of truth for hours. See `docs/presence-phone-automations.md` and `docs/presence-clock.md`.

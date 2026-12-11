@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { attachTeamNames } from "../ledger/names";
 import { squareFetch } from "./client";
 import { squareLocationId } from "./location";
 import { primaryJobWage, type JobWage, type WageSetting } from "./parse";
@@ -209,7 +210,7 @@ export async function listOpenTimecards(): Promise<RemoteTimecard[]> {
     cursor = body.cursor || undefined;
   } while (cursor);
 
-  return cards.flatMap((card) => {
+  const open = cards.flatMap((card) => {
     if (!card.id || !card.team_member_id) return [];
     const started = card.start_at ? Date.parse(card.start_at) : Date.now();
     return [
@@ -223,6 +224,7 @@ export async function listOpenTimecards(): Promise<RemoteTimecard[]> {
       },
     ];
   });
+  return attachTeamNames(open);
 }
 
 async function wageForMember(teamMemberId: string, fallbackCents: number): Promise<JobWage> {

@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { fightViewSchema } from "./fight";
+import { hudViewSchema } from "./hud";
 import { opsViewSchema } from "./ops";
 import { presenceViewSchema } from "./presence";
 
@@ -125,6 +126,8 @@ export const appStateSchema = z.object({
   ops: opsViewSchema,
   /** Dots, day streak, and presence week. All three read the punch log. */
   presence: presenceViewSchema,
+  /** Frosted corner strip. Targets come from ez-ledger when the feed is live. */
+  hud: hudViewSchema,
 });
 export type AppState = z.infer<typeof appStateSchema>;
 
