@@ -25,9 +25,11 @@ import {
   type WeekPreset,
   type WeekView,
 } from "@shared/week";
+import { previewHud, type BoomKind, type HudMode } from "@shared/hud";
 import { releaseNotes, type ReleaseNote } from "@shared/notes";
 import type { PresenceView } from "@shared/presence";
 import type { CompanyState, PrintEvent } from "@shared/schema";
+import CornerStrip from "@/pages/corner";
 
 type CompanyView = CompanyState & { owner?: boolean; square?: boolean; ownerKey?: string };
 
@@ -72,6 +74,18 @@ function dollars(cents: number): number {
 
 function weekLine(week: WeekView, variant: number): string {
   return copyLine(week, variant);
+}
+
+function readHud(): HudMode | null {
+  const value = new URLSearchParams(window.location.search).get("hud");
+  if (value === "live" || value === "surprise" || value === "paused" || value === "win") return value;
+  return null;
+}
+
+function readBoom(): BoomKind | null {
+  const value = new URLSearchParams(window.location.search).get("boom");
+  if (value === "sale" || value === "surprise" || value === "level") return value;
+  return null;
 }
 
 function readDemo(): DemoScene | null {
@@ -476,6 +490,14 @@ export default function Hud() {
   const heard = useRef(new Set<string>());
   const wasCleared = useRef<boolean | null>(null);
   const demo = demoScene ? demoModel(demoScene, weekPreset) : null;
+  const shotMode = useMemo(readHud, []);
+  const shotBoom = useMemo(readBoom, []);
+  const preview = useMemo(() => (shotMode ? previewHud(shotMode, shotBoom) : null), [shotMode, shotBoom]);
+  useEffect(() => {
+    const tray = new URLSearchParams(window.location.search).get("tray") === "1" || Boolean(window.ioDesktop);
+    document.documentElement.classList.toggle("tray", tray);
+    return () => document.documentElement.classList.remove("tray");
+  }, []);
   useEffect(() => {
     if (demoScene) return;
     void fetch(apiUrl("/api/changelog"), { headers: authHeaders() })
@@ -730,46 +752,52 @@ export default function Hud() {
     else clockIn();
   };
 
+  const strip = preview ?? state?.hud ?? null;
+
   return (
-    <div className="stage">
+    <div className={`stage${shotMode ? " stage-shot" : ""}`}>
       <div className="strip-anchor">
-        <button type="button" className="whats-new" onClick={() => setNews((open) => !open)}>
-          I/O {version} · {notice}
-        </button>
-        {news && (
-          <section className="news-panel" aria-label="What's new">
-            <header>
-              <h2>What's new</h2>
-              <button type="button" onClick={() => setNews(false)} aria-label="Close what's new">
-                Close
-              </button>
-            </header>
-            {entries.map((entry) => (
-              <div key={entry.version}>
-                <p>{entry.version}</p>
-                <ul>
-                  {entry.bullets.map((line) => (
-                    <li key={line}>{line}</li>
-                  ))}
-                </ul>
+        {!shotMode && (
+          <>
+            <button type="button" className="whats-new" onClick={() => setNews((open) => !open)}>
+              I/O {version} · {notice}
+            </button>
+            {news && (
+              <section className="news-panel" aria-label="What's new">
+                <header>
+                  <h2>What's new</h2>
+                  <button type="button" onClick={() => setNews(false)} aria-label="Close what's new">
+                    Close
+                  </button>
+                </header>
+                {entries.map((entry) => (
+                  <div key={entry.version}>
+                    <p>{entry.version}</p>
+                    <ul>
+                      {entry.bullets.map((line) => (
+                        <li key={line}>{line}</li>
+                      ))}
+                    </ul>
+                  </div>
+                ))}
+              </section>
+            )}
+            <PrintTape
+              events={demo ? (demoHit ? [demoHit] : []) : freshEvents}
+              onDone={dismissTick}
+              hold={Boolean(demo)}
+            />
+            {presence && presence.dots.length > 0 && (
+              <div className="presence-pips" aria-label="Who is in">
+                {presence.dots.map((dot) => (
+                  <i key={dot.personId} className={dot.present ? "on" : "off"} title={`${dot.name} · ${dot.label}`} />
+                ))}
               </div>
-            ))}
-          </section>
-        )}
-        <PrintTape
-          events={demo ? (demoHit ? [demoHit] : []) : freshEvents}
-          onDone={dismissTick}
-          hold={Boolean(demo)}
-        />
-        {presence && presence.dots.length > 0 && (
-          <div className="presence-pips" aria-label="Who is in">
-            {presence.dots.map((dot) => (
-              <i key={dot.personId} className={dot.present ? "on" : "off"} title={`${dot.name} · ${dot.label}`} />
-            ))}
-          </div>
+            )}
+          </>
         )}
 
-        {menu && !settings && week ? (
+        {menu && !settings && week && !strip ? (
           <MenuTop
             week={week}
             live={live}
@@ -782,6 +810,25 @@ export default function Hud() {
             onClose={() => setMenu(false)}
             onCollapse={() => {
               setCollapsed(true);
+              setMenu(false);
+              setSettings(false);
+              setChange(false);
+              setWhoOpen(false);
+              setPinOpen(false);
+            }}
+          />
+        ) : strip ? (
+          <CornerStrip
+            hud={strip}
+            calm={calm}
+            collapsed={collapsed && !shotMode}
+            pending={pending}
+            shot={Boolean(shotMode)}
+            clockTitle={live ? "Clock out" : youName || "Clock in"}
+            onToggle={toggle}
+            onMore={() => setMenu((open) => !open)}
+            onCollapse={() => {
+              setCollapsed((open) => !open);
               setMenu(false);
               setSettings(false);
               setChange(false);

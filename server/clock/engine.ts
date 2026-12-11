@@ -16,7 +16,10 @@ import { closeTimecard, gateSquareMember, openTimecard, type RemoteTimecard } fr
 import { getCompany } from "../company";
 import { fightBook } from "../fight/book";
 import { saleTapeLabel, type FightView } from "@shared/fight";
+import { menuLevel } from "@shared/week";
 import { emptyPresence, type PresenceView } from "@shared/presence";
+import { shopGate } from "../ledger/gate";
+import { preferPersonName } from "../ledger/names";
 import { createClockAdapter, type ClockAdapter } from "./adapters";
 import { withPersonLock } from "./lock";
 import { randomUUID } from "crypto";
@@ -198,6 +201,7 @@ export class EarnEngine {
       fight,
       ops: { ...fightBook.opsView(), crew: this.crewNow() },
       presence: this.presenceOf(viewerId),
+      hud: this.hudNow(t, fight),
     };
   }
 
@@ -326,6 +330,56 @@ export class EarnEngine {
 
   linkedPersonIds(): string[] {
     return this.shifts.map((shift) => shift.personId);
+  }
+
+  private hudNow(t: number, fight: FightView) {
+    const squareOn = squareConfigured();
+    const pool = (squareOn ? this.shifts.filter((shift) => shift.clockedIn && shift.timecardId) : this.shifts.filter((shift) => shift.clockedIn)).map(
+      (shift) => ({
+        id: shift.personId,
+        name: shift.name,
+        startedAt: shift.clockedInAt ?? t,
+      }),
+    );
+    shopGate.syncCrew(pool, t, squareOn || shopGate.ownsSales());
+    const filled = fight.week.ownCents + fight.week.cushionUsedCents;
+    const step = menuLevel({
+      weeksCovered: fight.week.weeksCovered,
+      filledCents: filled,
+      targetCents: fight.week.targetCents,
+      covered: fight.week.covered,
+    });
+    const roster = getCompany().people.filter((person) => person.status !== "removed");
+    return shopGate.present({
+      level: step.level,
+      levelPct: step.pct,
+      streak: fight.streak,
+      roster: roster.map((person) => ({ id: person.id, name: person.name })),
+    });
+  }
+
+  /**
+   * Fresh io-feed sales flash the tape. The cents stay on the feed so a Square
+   * invoice for the same payment is not added a second time.
+   */
+  noteLedgerPulse(fresh: Array<{ id: string; amountCents: number }>) {
+    let pushed = false;
+    for (const sale of fresh) {
+      const key = `sale:${sale.id}`;
+      if (this.seenExternal.has(key)) continue;
+      this.remember(key);
+      const amount = Math.max(0, Math.round(sale.amountCents));
+      this.pushEvent(
+        makeEvent({
+          kind: "sale",
+          outputCents: amount,
+          inputUnits: 0,
+          label: saleTapeLabel(amount),
+        }),
+      );
+      pushed = true;
+    }
+    if (!pushed) this.touch();
   }
 
   /** Names and clock status only. Dollars and hours stay off the menu. */
@@ -473,7 +527,11 @@ export class EarnEngine {
   syncRemoteTimecard(card: RemoteTimecard): void {
     const existing = this.shifts.find((shift) => shift.personId === card.personId);
     if (card.open) {
-      if (existing?.clockedIn && existing.timecardId === card.timecardId) return;
+      const name = preferPersonName(existing?.name, card.name || "Square");
+      if (existing?.clockedIn && existing.timecardId === card.timecardId) {
+        if (name !== existing.name) this.upsertShift({ ...existing, name });
+        return;
+      }
       const started = card.startedAt || now();
       const hourly =
         card.hourlyCents > 0
@@ -481,7 +539,7 @@ export class EarnEngine {
           : (existing?.hourlyCents ?? this.config.hourlyOutputCents);
       this.upsertShift({
         personId: card.personId,
-        name: existing?.name || card.name || "Square",
+        name,
         hourlyCents: hourly,
         clockedIn: true,
         clockedInAt: existing?.clockedIn ? existing.clockedInAt : started,
@@ -672,6 +730,7 @@ export class EarnEngine {
     const key = `sale:${id}`;
     if (this.seenExternal.has(key)) return false;
     this.remember(key);
+    if (shopGate.ownsSales()) return false;
     const amount = Math.max(0, Math.round(cents));
     this.session = {
       ...this.session,
@@ -706,6 +765,7 @@ export class EarnEngine {
   }
 
   private tickAt(t: number) {
+    if (shopGate.blocksTicks()) return;
     if (this.session.clockedIn && this.session.hourSegmentStartedAt) {
       const elapsed = t - this.session.hourSegmentStartedAt;
       if (elapsed >= this.config.hourDurationMs) {
